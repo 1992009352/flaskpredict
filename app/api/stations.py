@@ -1,5 +1,6 @@
+# -*- coding: utf-8 -*-
 """
-场站管理 API
+Stations API
 """
 from flask import request, jsonify
 from flask_jwt_extended import jwt_required, get_jwt_identity
@@ -7,23 +8,30 @@ from app.api import api_bp
 from app import db
 from app.models import Station, User
 
+def get_user_id_from_identity():
+    """Extract user ID from JWT identity"""
+    identity = str(get_jwt_identity())
+    # Handle formats: "user1", "u_1", "1", etc.
+    if identity.startswith('user'):
+        return int(identity.replace('user', ''))
+    elif '_' in identity:
+        return int(identity.split('_')[1])
+    return int(identity)
+
 
 @api_bp.route('/stations', methods=['GET'])
 @jwt_required()
-def list_stations():
-    """获取场站列表"""
-    user_id = get_jwt_identity()
+def get_stations():
+    """Get all stations"""
+    user_id = get_user_id_from_identity()
     user = User.query.get(user_id)
     
-    # 管理员可以看所有场站
     if user.role == 'admin':
         stations = Station.query.all()
     else:
-        # 普通用户只能看有权限的场站
         station_ids = user.station_ids or []
         stations = Station.query.filter(Station.id.in_(station_ids)).all()
     
-    # 过滤参数
     station_type = request.args.get('type')
     status = request.args.get('status')
     
@@ -33,7 +41,7 @@ def list_stations():
         stations = [s for s in stations if s.status == status]
     
     return jsonify({
-        'stations': [s.to_dict() for s in stations],
+        'items': [s.to_dict() for s in stations],
         'total': len(stations)
     }), 200
 
@@ -41,24 +49,22 @@ def list_stations():
 @api_bp.route('/stations', methods=['POST'])
 @jwt_required()
 def create_station():
-    """创建场站"""
-    user_id = get_jwt_identity()
+    """Create a new station"""
+    user_id = get_user_id_from_identity()
     user = User.query.get(user_id)
     
-    if user.role not in ['admin', 'operator']:
-        return jsonify({'error': '权限不足'}), 403
+    if user.role != 'admin':
+        return jsonify({'error': 'Permission denied'}), 403
     
     data = request.get_json()
-    
-    # 必填字段验证
     required = ['name', 'code', 'station_type', 'capacity']
-    for field in required:
-        if not data.get(field):
-            return jsonify({'error': f'缺少必填字段: {field}'}), 400
     
-    # 检查编码是否已存在
+    for field in required:
+        if field not in data:
+            return jsonify({'error': f'Missing field: {field}'}), 400
+    
     if Station.query.filter_by(code=data['code']).first():
-        return jsonify({'error': '场站编码已存在'}), 400
+        return jsonify({'error': 'Station code already exists'}), 400
     
     station = Station(
         name=data['name'],
@@ -82,7 +88,7 @@ def create_station():
     db.session.commit()
     
     return jsonify({
-        'message': '创建成功',
+        'message': 'Station created',
         'station': station.to_dict()
     }), 201
 
@@ -90,18 +96,11 @@ def create_station():
 @api_bp.route('/stations/<int:station_id>', methods=['GET'])
 @jwt_required()
 def get_station(station_id):
-    """获取场站详情"""
+    """Get station details"""
     station = Station.query.get(station_id)
     
-    if station is None:
-        return jsonify({'error': '场站不存在'}), 404
-    
-    # 权限检查
-    user_id = get_jwt_identity()
-    user = User.query.get(user_id)
-    
-    if user.role != 'admin' and station_id not in (user.station_ids or []):
-        return jsonify({'error': '权限不足'}), 403
+    if not station:
+        return jsonify({'error': 'Station not found'}), 404
     
     return jsonify({'station': station.to_dict()}), 200
 
@@ -109,52 +108,47 @@ def get_station(station_id):
 @api_bp.route('/stations/<int:station_id>', methods=['PUT'])
 @jwt_required()
 def update_station(station_id):
-    """更新场站信息"""
+    """Update station"""
     station = Station.query.get(station_id)
     
-    if station is None:
-        return jsonify({'error': '场站不存在'}), 404
+    if not station:
+        return jsonify({'error': 'Station not found'}), 404
     
-    user_id = get_jwt_identity()
+    user_id = get_user_id_from_identity()
     user = User.query.get(user_id)
     
-    if user.role not in ['admin', 'operator']:
-        return jsonify({'error': '权限不足'}), 403
+    if user.role != 'admin' and station_id not in (user.station_ids or []):
+        return jsonify({'error': 'Permission denied'}), 403
     
     data = request.get_json()
     
-    # 更新字段
-    if data.get('name'):
+    if 'name' in data:
         station.name = data['name']
-    if data.get('station_type'):
+    if 'station_type' in data:
         station.station_type = data['station_type']
-    if data.get('capacity'):
+    if 'capacity' in data:
         station.capacity = data['capacity']
-    if data.get('province'):
+    if 'province' in data:
         station.province = data['province']
-    if data.get('city'):
+    if 'city' in data:
         station.city = data['city']
-    if data.get('address'):
+    if 'address' in data:
         station.address = data['address']
-    if data.get('location_lat'):
+    if 'location_lat' in data:
         station.location_lat = data['location_lat']
-    if data.get('location_lng'):
+    if 'location_lng' in data:
         station.location_lng = data['location_lng']
-    if data.get('status'):
+    if 'status' in data:
         station.status = data['status']
-    if data.get('weather_source'):
+    if 'weather_source' in data:
         station.weather_source = data['weather_source']
-    if data.get('scada_enabled') is not None:
+    if 'scada_enabled' in data:
         station.scada_enabled = data['scada_enabled']
-    if data.get('scada_protocol'):
-        station.scada_protocol = data['scada_protocol']
-    if data.get('scada_config'):
-        station.scada_config = data['scada_config']
     
     db.session.commit()
     
     return jsonify({
-        'message': '更新成功',
+        'message': 'Station updated',
         'station': station.to_dict()
     }), 200
 
@@ -162,19 +156,56 @@ def update_station(station_id):
 @api_bp.route('/stations/<int:station_id>', methods=['DELETE'])
 @jwt_required()
 def delete_station(station_id):
-    """删除场站"""
+    """Delete station"""
     station = Station.query.get(station_id)
     
     if station is None:
-        return jsonify({'error': '场站不存在'}), 404
+        return jsonify({'error': 'Station not found'}), 404
     
-    user_id = get_jwt_identity()
+    user_id = get_user_id_from_identity()
     user = User.query.get(user_id)
     
     if user.role != 'admin':
-        return jsonify({'error': '权限不足'}), 403
+        return jsonify({'error': 'Permission denied'}), 403
     
     db.session.delete(station)
     db.session.commit()
     
-    return jsonify({'message': '删除成功'}), 200
+    return jsonify({'message': 'Station deleted'}), 200
+
+
+@api_bp.route('/stations/statistics', methods=['GET'])
+@jwt_required()
+def get_stations_statistics():
+    """Get station statistics"""
+    user_id = get_user_id_from_identity()
+    user = User.query.get(user_id)
+    
+    if user.role == 'admin':
+        base_query = Station.query
+    else:
+        station_ids = user.station_ids or []
+        base_query = Station.query.filter(Station.id.in_(station_ids))
+    
+    total_stations = base_query.count()
+    total_capacity = db.session.query(db.func.sum(Station.capacity)).filter(
+        Station.id.in_([s.id for s in base_query.all()])
+    ).scalar() or 0
+    
+    type_stats = db.session.query(
+        Station.station_type,
+        db.func.count(Station.id).label('count'),
+        db.func.sum(Station.capacity).label('total_capacity')
+    ).group_by(Station.station_type).all()
+    
+    status_stats = db.session.query(
+        Station.status,
+        db.func.count(Station.id).label('count')
+    ).group_by(Station.status).all()
+    
+    return jsonify({
+        'total_stations': total_stations,
+        'total_capacity': float(total_capacity),
+        'by_type': [{'type': t, 'count': c, 'capacity': float(cap)} for t, c, cap in type_stats],
+        'by_status': [{'status': s, 'count': c} for s, c in status_stats]
+    }), 200

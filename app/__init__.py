@@ -19,6 +19,16 @@ socketio = SocketIO()
 celery = Celery()
 
 
+# JWT 配置：确保 identity 序列化为字符串
+@jwt.user_identity_loader
+def user_identity_lookup(user_id):
+    import sys
+    print(f'[DEBUG] user_identity_loader called: input={user_id} (type={type(user_id)})', file=sys.stderr)
+    result = str(user_id)
+    print(f'[DEBUG] user_identity_loader returning: {result} (type={type(result)})', file=sys.stderr)
+    return result
+
+
 def create_app(config_name=None):
     """应用工厂函数"""
     app = Flask(__name__)
@@ -38,6 +48,7 @@ def create_app(config_name=None):
     migrate.init_app(app, db)
     jwt.init_app(app)
     CORS(app)
+    socketio.init_app(app, cors_allowed_origins="*", async_mode='threading')
     
     # 初始化Celery
     celery.conf.update(app.config)
